@@ -1,12 +1,13 @@
 # Diagram Reference
 
-Three diagram families. Pick based on intent, not subject matter.
+Three SVG diagram families, plus the Mermaid route for flow-type diagrams. Pick based on intent, not subject matter.
 
 ## Diagram types
 
 **Flowchart** — steps in sequence, decisions branching.
 - Trigger: "walk me through the process", "what are the steps"
 - Good for: workflows, pipelines, request lifecycles
+- Draw as a `mermaid` fence, not SVG (see Mermaid routes below)
 
 **Structural** — things inside other things.
 - Trigger: "what's the architecture", "where does X live"
@@ -25,15 +26,29 @@ Three diagram families. Pick based on intent, not subject matter.
 | "how do LLMs work" | Illustrative | Token row, stacked layers, attention threads |
 | "transformer architecture" | Structural | Labelled boxes: embedding, attention, FFN |
 | "how does attention work" | Illustrative | One query token, fan of weighted lines |
-| "training steps" | Flowchart | Forward → loss → backward → update |
+| "training steps" | Flowchart (`mermaid`) | Forward → loss → backward → update |
 
-## Flowchart rules
+## Mermaid routes
+
+Flow, sequence, entity relationship, state and class diagrams are written as fenced `mermaid` blocks. They never go inside a `visualizer` fence, and you never import Mermaid yourself; the client renders the fence.
+
+| Diagram | First line of the fence |
+|---------|-------------------------|
+| Flowchart | `flowchart LR` or `flowchart TD` |
+| Sequence | `sequenceDiagram` |
+| Entity relationship | `erDiagram` |
+| State | `stateDiagram-v2` |
+| Class | `classDiagram` |
+
+## Box and arrow layout
+
+Use these rules for boxes and arrows inside structural and illustrative visuals.
 
 **Sizing:** At 14px, each character ≈ 8px wide. A 13-char label needs a rect ≥ 140px wide.
 
 **Spacing:** 60px between boxes, 24px padding inside, 10px arrowhead gap. Two-line boxes: 56px height minimum.
 
-**Layout:** Single-direction flows. Max 4-5 nodes per diagram. 6+ components → decompose into overview + sub-flows.
+**Layout:** Single-direction flows. Max 4-5 nodes per diagram. 6+ components → decompose into overview + sub-visuals.
 
 **Arrows:** Must not cross any box. If direct path crosses something, use L-bend:
 ```svg
@@ -46,7 +61,7 @@ Three diagram families. Pick based on intent, not subject matter.
 
 **Single-line node (44px):**
 ```svg
-<g class="node c-blue" onclick="sendPrompt('Tell me about this')">
+<g class="node tone-outline" onclick="sendPrompt('Tell me about this')">
   <rect x="100" y="20" width="180" height="44" rx="8" stroke-width="0.5"/>
   <text class="th" x="190" y="42" text-anchor="middle" dominant-baseline="central">Label</text>
 </g>
@@ -54,7 +69,7 @@ Three diagram families. Pick based on intent, not subject matter.
 
 **Two-line node (56px):**
 ```svg
-<g class="node c-blue">
+<g class="node tone-outline">
   <rect x="100" y="20" width="200" height="56" rx="8" stroke-width="0.5"/>
   <text class="th" x="200" y="38" text-anchor="middle" dominant-baseline="central">Title</text>
   <text class="ts" x="200" y="56" text-anchor="middle" dominant-baseline="central">Subtitle</text>
@@ -65,15 +80,13 @@ Three diagram families. Pick based on intent, not subject matter.
 
 Large rounded rects = containers. Smaller rects inside = regions.
 
-- Outermost: rx=20-24, lightest fill (50 stop), 0.5px stroke
-- Inner regions: rx=8-12, next shade (100-200 stop), different ramp if semantically different
+- Outermost: rx=20-24, `tone-surface`, 0.5px stroke
+- Inner regions: rx=8-12, `tone-outline`
 - 20px minimum padding inside every container
 - Max 2-3 nesting levels
 - External inputs/outputs sit outside with arrows pointing in/out
 
-**Color:** Nested regions need distinct ramps. Same class on parent and child flattens the hierarchy.
-
-**ERDs:** Use mermaid.js, not SVG. Import from `esm.sh/mermaid@11`.
+**Nesting:** Give a parent and its child different tone classes, or the hierarchy flattens. Meaning comes from the shape and the label, not from colour.
 
 ## Illustrative diagram rules
 
@@ -82,10 +95,10 @@ The most ambitious type. Draw the mechanism, not a diagram about it.
 **What changes from flowcharts:**
 - Shapes are freeform — paths, ellipses, circles, polygons, curves
 - Layout follows the subject's geometry, not a grid
-- Color encodes intensity — warm = active/hot, cool = calm, gray = inert
+- Intensity encodes through the foreground and muted tones: `--foreground` for active parts, `--muted-foreground` or `--border` for inert ones
 - Layering and overlap encouraged for shapes (but never let strokes cross text)
 - Small shape indicators allowed — triangles for flames, circles for bubbles, wavy lines for steam
-- One gradient permitted — only for continuous physical properties. Two stops, same ramp.
+- One gradient permitted — only for continuous physical properties, between two injected tones
 - Animation permitted in HTML mode — CSS `@keyframes`, `transform` and `opacity` only
 
 **Fidelity ceiling:** Schematics, not illustrations. A tank is a rounded rect. A flame is three triangles. Recognisable silhouette beats accurate contour.

@@ -1,213 +1,136 @@
 # Client Implementation Guide
 
-The renderer that makes this skill work. This is the only code you build.
+The renderer that makes this skill work. This guide describes the contract a client implements. It is a guide to the shape of the feature, not code to copy.
 
 ## Architecture
 
 ```
-Model generates code (guided by SKILL.md + references)
+Model writes a ```visualizer fence
         ↓
-Code wrapped in ```visualizer fence
+Client waits for the closing fence, then builds a srcdoc
+(CSP, injected variables, helper classes, the visual, bootstrap script)
         ↓
-Client detects fence, strips it
+Sandboxed iframe: sandbox="allow-scripts" only, no allow-same-origin
         ↓
-Sandboxed iframe created
+Frame posts height messages; host sets the iframe height
         ↓
-Theme CSS + SVG classes + code injected
+Frame posts sendPrompt messages; host sends them to chat
         ↓
-ResizeObserver auto-sizes height
-        ↓
-sendPrompt bridge connects clicks to chat
+Host posts theme messages when the mode or theme changes
 ```
 
-## Renderer component (React/TypeScript)
+`mermaid` fences never reach the frame. The host's Mermaid renderer draws them.
+
+## Why messages, not contentDocument
+
+The frame has an opaque origin, so the parent cannot read `iframe.contentDocument` (it is `null`) and cannot write into the frame's document. Content goes in through `srcdoc`. Everything else crosses by `postMessage`, in both directions.
+
+## Frame document (srcdoc)
+
+Build the srcdoc once per visual content:
+
+1. A CSP `<meta http-equiv="Content-Security-Policy">` as the first element (see CSP below).
+2. A `:root` block with the injected variables, each set to a concrete colour or length.
+3. The helper classes (`t`, `ts`, `th`, `box`, `node`, `arr`, `leader`, `tone-surface`, `tone-outline`) and the derived tones, defined with `color-mix()` from the injected values. The frame owns these definitions; visuals only use them.
+4. The visual fragment from the fence.
+5. The bootstrap script, last.
+
+The frame background is transparent; the host card supplies the surface.
+
+Set `srcdoc` as a property. Do not assemble the host page's markup by concatenating the visual into it, so the content cannot break out of the host document.
+
+A bootstrap script of this shape defines `sendPrompt`, reports height and applies theme messages:
+
+```html
+<script>
+  window.sendPrompt = (text) => parent.postMessage({ type: 'sendPrompt', text }, '*');
+  new ResizeObserver(() => parent.postMessage(
+    { type: 'height', height: document.body.scrollHeight }, '*')).observe(document.body);
+  window.addEventListener('message', (event) => {
+    if (event.source !== parent || event.data?.type !== 'theme') return;
+    // write event.data.variables onto document.documentElement.style, without reloading
+  });
+</script>
+```
+
+The frame posts to `'*'` because its origin is opaque. The host checks `event.source` instead.
+
+## Messages
+
+| Direction | Message | Meaning |
+|-----------|---------|---------|
+| frame to host | `{ type: "height", height }` | Content height. The host sets the iframe height within a minimum and a maximum. |
+| frame to host | `{ type: "sendPrompt", text }` | Send `text` to the chat as if the user typed it. |
+| host to frame | `{ type: "theme", variables }` | Resolved values after the mode or theme changes. The frame rewrites `:root` and keeps its state. |
+
+The host accepts a message only when `event.source` is its own frame's `contentWindow`, and validates the payload:
+
+- `height`: a finite number, clamped to the minimum and maximum.
+- `sendPrompt`: a non-empty string within a length limit. Ignore it when no session is open.
+- Any other type or shape: ignore it.
+
+There is no link bridge, so a visual cannot open a URL by itself.
+
+## Host sketch
 
 ```tsx
-import { useRef, useState, useEffect } from 'react';
+const srcdoc = useMemo(() => buildSrcdoc(content, resolvedVars), [content]);
+// The srcdoc carries the values at build time; later theme changes go by message.
 
-export function VisualWidget({ code, title, onSendPrompt }) {
-  const iframeRef = useRef(null);
-  const [height, setHeight] = useState(200);
-  const isDark = matchMedia('(prefers-color-scheme: dark)').matches;
+useEffect(() => {
+  const onMessage = (event: MessageEvent) => {
+    if (event.source !== iframeRef.current?.contentWindow) return;
+    const msg = event.data;
+    if (msg?.type === 'height' && Number.isFinite(msg.height)) {
+      setHeight(Math.min(Math.max(msg.height, MIN_HEIGHT), MAX_HEIGHT));
+    }
+    if (msg?.type === 'sendPrompt' && typeof msg.text === 'string'
+        && msg.text.trim() && msg.text.length <= MAX_PROMPT) {
+      onSendPrompt(msg.text);
+    }
+  };
+  window.addEventListener('message', onMessage);
+  return () => window.removeEventListener('message', onMessage);
+}, [onSendPrompt]);
 
-  useEffect(() => {
-    const iframe = iframeRef.current;
-    if (!iframe) return;
-    const doc = iframe.contentDocument;
-    if (!doc) return;
+useEffect(() => {
+  iframeRef.current?.contentWindow?.postMessage({ type: 'theme', variables: resolvedVars }, '*');
+}, [resolvedVars]);
 
-    // Inject theme + SVG classes + widget code
-    doc.open();
-    doc.write(`<style>${getThemeCSS(isDark)}\n${SVG_CLASSES}</style>${code}`);
-    doc.close();
-
-    // Bridge: sendPrompt from iframe → chat
-    iframe.contentWindow.sendPrompt = (text) => onSendPrompt?.(text);
-    iframe.contentWindow.openLink = (url) => window.open(url, '_blank');
-
-    // Auto-size
-    let timer;
-    const ro = new ResizeObserver(([entry]) => {
-      clearTimeout(timer);
-      timer = setTimeout(() => setHeight(Math.ceil(entry.contentRect.height) + 16), 50);
-    });
-    if (doc.body) ro.observe(doc.body);
-    return () => { ro.disconnect(); clearTimeout(timer); };
-  }, [code, isDark, onSendPrompt]);
-
-  return (
-    <iframe ref={iframeRef} title={title} sandbox="allow-scripts"
-      style={{ width: '100%', height, border: 'none', display: 'block', overflow: 'hidden' }} />
-  );
-}
+return <iframe ref={iframeRef} srcDoc={srcdoc} title={title} sandbox="allow-scripts"
+  style={{ width: '100%', height, border: 'none', display: 'block', background: 'transparent' }} />;
 ```
 
-## Theme CSS function
+## Injected values
 
-Returns CSS variables matching your app's design tokens. Switch on dark mode:
+Resolve each colour token through a probe element after the theme's classes and variables are applied (on the next animation frame). Set `color: var(--token)` on the probe and read its computed `color`. Raw token text can be a channel triple or an `oklch()` string depending on the theme, so do not inject it directly. Send `--radius` as a length.
 
-```typescript
-function getThemeCSS(isDark: boolean): string {
-  return isDark ? `
-    :root {
-      --color-text-primary: #E5E7EB;
-      --color-text-secondary: #9CA3AF;
-      --color-text-tertiary: #6B7280;
-      --color-text-info: #60A5FA;
-      --color-text-success: #34D399;
-      --color-text-warning: #FBBF24;
-      --color-text-danger: #F87171;
-      --color-background-primary: #1A1A1A;
-      --color-background-secondary: #262626;
-      --color-background-tertiary: #111111;
-      --color-border-tertiary: rgba(255,255,255,0.15);
-      --color-border-secondary: rgba(255,255,255,0.3);
-      --font-sans: system-ui, -apple-system, sans-serif;
-      --font-mono: 'SF Mono', Menlo, monospace;
-      --border-radius-md: 8px; --border-radius-lg: 12px;
-    }` : `
-    :root {
-      --color-text-primary: #1F2937;
-      --color-text-secondary: #6B7280;
-      --color-text-tertiary: #9CA3AF;
-      --color-text-info: #2563EB;
-      --color-text-success: #059669;
-      --color-text-warning: #D97706;
-      --color-text-danger: #DC2626;
-      --color-background-primary: #FFFFFF;
-      --color-background-secondary: #F9FAFB;
-      --color-background-tertiary: #F3F4F6;
-      --color-border-tertiary: rgba(0,0,0,0.15);
-      --color-border-secondary: rgba(0,0,0,0.3);
-      --font-sans: system-ui, -apple-system, sans-serif;
-      --font-mono: 'SF Mono', Menlo, monospace;
-      --border-radius-md: 8px; --border-radius-lg: 12px;
-    }`;
-}
-```
+Re-resolve when the mode or the active theme id changes. Two themes can share one mode, so a mode check alone is not enough. Do not decide the theme from `prefers-color-scheme`; the host theme decides.
 
-## SVG classes string
+## Closing fence and placeholders
 
-Inject alongside theme CSS. Handles text classes, shape classes, color ramps (light+dark):
+Scan the raw message text, not the rendered markdown, because the markdown parser cannot tell an open fence from a closed one. A `visualizer` fence is closed only when a closing fence of the same or longer marker has arrived.
 
-```typescript
-const SVG_CLASSES = `
-  .t { font: 400 14px var(--font-sans); fill: var(--color-text-primary); }
-  .ts { font: 400 12px var(--font-sans); fill: var(--color-text-secondary); }
-  .th { font: 500 14px var(--font-sans); fill: var(--color-text-primary); }
-  .box { fill: var(--color-background-secondary); stroke: var(--color-border-tertiary); }
-  .node { cursor: pointer; } .node:hover { opacity: 0.85; }
-  .arr { stroke: var(--color-border-secondary); stroke-width: 1.5; fill: none; }
-  .leader { stroke: var(--color-text-tertiary); stroke-width: 0.5; stroke-dasharray: 3 2; fill: none; }
-
-  .c-purple > rect, .c-purple > circle, .c-purple > ellipse { fill: #EEEDFE; stroke: #534AB7; }
-  .c-purple > .th { fill: #3C3489; } .c-purple > .ts { fill: #534AB7; }
-  .c-teal > rect, .c-teal > circle, .c-teal > ellipse { fill: #E1F5EE; stroke: #0F6E56; }
-  .c-teal > .th { fill: #085041; } .c-teal > .ts { fill: #0F6E56; }
-  .c-coral > rect, .c-coral > circle, .c-coral > ellipse { fill: #FAECE7; stroke: #993C1D; }
-  .c-coral > .th { fill: #712B13; } .c-coral > .ts { fill: #993C1D; }
-  .c-gray > rect, .c-gray > circle, .c-gray > ellipse { fill: #F1EFE8; stroke: #5F5E5A; }
-  .c-gray > .th { fill: #444441; } .c-gray > .ts { fill: #5F5E5A; }
-  .c-blue > rect, .c-blue > circle, .c-blue > ellipse { fill: #E6F1FB; stroke: #185FA5; }
-  .c-blue > .th { fill: #0C447C; } .c-blue > .ts { fill: #185FA5; }
-  .c-amber > rect, .c-amber > circle, .c-amber > ellipse { fill: #FAEEDA; stroke: #854F0B; }
-  .c-amber > .th { fill: #633806; } .c-amber > .ts { fill: #854F0B; }
-
-  @media (prefers-color-scheme: dark) {
-    .c-purple > rect, .c-purple > circle, .c-purple > ellipse { fill: #3C3489; stroke: #AFA9EC; }
-    .c-purple > .th { fill: #CECBF6; } .c-purple > .ts { fill: #AFA9EC; }
-    .c-teal > rect, .c-teal > circle, .c-teal > ellipse { fill: #085041; stroke: #5DCAA5; }
-    .c-teal > .th { fill: #9FE1CB; } .c-teal > .ts { fill: #5DCAA5; }
-    .c-coral > rect, .c-coral > circle, .c-coral > ellipse { fill: #712B13; stroke: #F0997B; }
-    .c-coral > .th { fill: #F5C4B3; } .c-coral > .ts { fill: #F0997B; }
-    .c-gray > rect, .c-gray > circle, .c-gray > ellipse { fill: #444441; stroke: #B4B2A9; }
-    .c-gray > .th { fill: #D3D1C7; } .c-gray > .ts { fill: #B4B2A9; }
-    .c-blue > rect, .c-blue > circle, .c-blue > ellipse { fill: #0C447C; stroke: #85B7EB; }
-    .c-blue > .th { fill: #B5D4F4; } .c-blue > .ts { fill: #85B7EB; }
-    .c-amber > rect, .c-amber > circle, .c-amber > ellipse { fill: #633806; stroke: #EF9F27; }
-    .c-amber > .th { fill: #FAC775; } .c-amber > .ts { fill: #EF9F27; }
-  }
-
-  button { background: transparent; border: 0.5px solid var(--color-border-secondary); border-radius: var(--border-radius-md); padding: 6px 14px; font-size: 13px; color: var(--color-text-primary); cursor: pointer; font-family: var(--font-sans); }
-  button:hover { background: var(--color-background-secondary); }
-  input[type="range"] { -webkit-appearance: none; height: 4px; background: var(--color-border-tertiary); border-radius: 2px; }
-  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--color-background-primary); border: 0.5px solid var(--color-border-secondary); cursor: pointer; }
-  * { box-sizing: border-box; margin: 0; font-family: var(--font-sans); }
-  body { background: transparent; color: var(--color-text-primary); line-height: 1.5; }
-`;
-```
-
-## Detecting visualizer output in messages
-
-Split message content on the `visualizer` code fence:
-
-```tsx
-function ChatMessage({ content }) {
-  const parts = content.split(/```visualizer\n([\s\S]*?)```/g);
-  return (
-    <div>
-      {parts.map((part, i) => {
-        if (i % 2 === 1) {
-          return <VisualWidget key={i} code={part} title={`visual-${i}`}
-            onSendPrompt={(text) => sendMessage(text)} />;
-        }
-        return <Markdown key={i}>{part}</Markdown>;
-      })}
-    </div>
-  );
-}
-```
-
-## Streaming support
-
-Write to the iframe incrementally as tokens arrive:
-
-```typescript
-function startStreaming(iframe, isDark) {
-  const doc = iframe.contentDocument;
-  doc.open();
-  doc.write(`<style>${getThemeCSS(isDark)}\n${SVG_CLASSES}</style>`);
-  // Leave open for appending
-}
-
-function appendChunk(iframe, chunk) {
-  iframe.contentDocument.write(chunk);
-}
-
-function finishStreaming(iframe) {
-  iframe.contentDocument.close(); // Triggers script execution
-}
-```
+- Open fence while the message streams: show a loading placeholder, no frame.
+- Open fence in a final message: show it as a code block.
+- Closed fence with empty content: show an error state with a view-source control.
 
 ## CSP for the iframe
+
+Set this as the first element of the srcdoc:
 
 ```
 default-src 'none';
 script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://esm.sh https://cdn.jsdelivr.net https://unpkg.com;
 style-src 'unsafe-inline';
-img-src data: blob:;
-font-src https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;
+img-src data:;
+font-src data:;
+connect-src 'none';
+form-action 'none';
+frame-src 'none';
 ```
+
+Keep the script allowlist identical to the CDN allowlist in SKILL.md, and test that the two match. The sandbox without `allow-same-origin`, `allow-popups` or `allow-top-navigation` already blocks navigation and popups.
 
 ## Optional: MCP server wrapper
 

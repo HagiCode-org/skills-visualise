@@ -1,6 +1,6 @@
 # Charts Reference
 
-Data visualization using Chart.js or inline SVG. Use HTML mode.
+Data visualization using Chart.js or inline SVG. Use HTML mode. Colours come only from the injected variables (see design-system.md).
 
 ## Chart.js setup
 
@@ -14,6 +14,7 @@ const ctx = document.getElementById('chart').getContext('2d');
 const style = getComputedStyle(document.documentElement);
 const textSecondary = style.getPropertyValue('--color-text-secondary').trim();
 const borderDefault = style.getPropertyValue('--color-border-tertiary').trim();
+const series = style.getPropertyValue('--foreground').trim();
 
 new Chart(ctx, {
   type: 'bar',
@@ -22,7 +23,7 @@ new Chart(ctx, {
     datasets: [{
       label: 'Revenue',
       data: [12, 19, 8, 15],
-      backgroundColor: '#5DCAA5',
+      backgroundColor: series,
       borderRadius: 4,
       borderSkipped: false,
     }]
@@ -46,25 +47,24 @@ new Chart(ctx, {
 
 - Wrap canvas in container with explicit height and `position: relative`
 - Set `responsive: true` and `maintainAspectRatio: false`
-- Read CSS variables for text/border colors — never hardcode grays
-- Use ramp colors for data series
+- Read the injected CSS variables for every colour — never hardcode one. Chart.js takes plain colour strings and cannot evaluate `color-mix()`
+- Tell data series apart with line style, point shape and labels (see Series styling)
 - `borderRadius: 4` on bars
 - Hide x-axis grid, show y-axis grid in border color
 - Font size 12px for all chart text
 
-## Dataset colors
+## Series styling
 
-Use 400 or 600 stops from the ramps:
+Use the foreground and muted tones, and tell series apart by line style and point shape rather than hue:
 
-| Series | Color | Hex |
-|--------|-------|-----|
-| 1 | teal-400 | #1D9E75 |
-| 2 | purple-400 | #7F77DD |
-| 3 | coral-400 | #D85A30 |
-| 4 | blue-400 | #378ADD |
-| 5 | amber-400 | #BA7517 |
+| Series | Colour | Line | Point |
+|--------|--------|------|-------|
+| 1 | `--foreground` | solid | circle |
+| 2 | `--muted-foreground` | solid | square |
+| 3 | `--foreground` | dashed (`borderDash: [6, 4]`) | triangle |
+| 4 | `--muted-foreground` | dashed | diamond |
 
-For area/line fills, use same color at 20% opacity.
+Read these with `getPropertyValue`, as in the setup above. For an area fill, Chart.js cannot take a `color-mix()` value, so either skip the fill and keep the line, or use a plain colour string.
 
 ## Chart type selection
 
@@ -89,13 +89,13 @@ Metric cards above, chart below:
 
 ## Inline SVG charts (no library)
 
-For simple visualizations that stream better:
+For simple visualizations without a library:
 
 **Horizontal bar:**
 ```svg
 <svg width="100%" viewBox="0 0 680 80">
   <text class="ts" x="40" y="30">Category A</text>
-  <rect x="160" y="16" width="360" height="20" rx="4" fill="#1D9E75" opacity="0.8"/>
+  <rect x="160" y="16" width="360" height="20" rx="4" style="fill: var(--muted-foreground)" opacity="0.8"/>
   <text class="ts" x="530" y="30">72%</text>
 </svg>
 ```
@@ -104,7 +104,7 @@ For simple visualizations that stream better:
 ```svg
 <svg width="120" height="32" viewBox="0 0 120 32">
   <polyline points="0,28 20,20 40,24 60,12 80,16 100,4 120,8"
-    fill="none" stroke="#1D9E75" stroke-width="1.5" stroke-linecap="round"/>
+    fill="none" style="stroke: var(--foreground)" stroke-width="1.5" stroke-linecap="round"/>
 </svg>
 ```
 

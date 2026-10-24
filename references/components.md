@@ -4,13 +4,13 @@ Patterns for interactive explainers, comparisons, data records, metric cards, an
 
 ## Core aesthetic
 
-Flat, clean, white surfaces. Minimal 0.5px borders. Generous whitespace. No gradients, no shadows except focus rings.
+Flat, clean surfaces on the host background. Minimal 0.5px borders. Generous whitespace. No gradients, no shadows except focus rings.
 
 ## Tokens
 
 - Borders: `0.5px solid var(--color-border-tertiary)` (or `-secondary` for emphasis)
 - Corner radius: `var(--border-radius-md)` for most, `var(--border-radius-lg)` for cards
-- Cards: white bg, 0.5px border, radius-lg, padding `1rem 1.25rem`
+- Cards: `--background` fill, 0.5px border, radius-lg, padding `1rem 1.25rem`
 - Spacing: rem for vertical rhythm, px for internal gaps (8px, 12px, 16px)
 
 ## Pre-styled form elements
@@ -54,15 +54,15 @@ Side-by-side cards:
 ```html
 <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;">
   <div style="background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); padding: 1rem 1.25rem;">
-    <p style="font-weight: 500; font-size: 15px; margin: 0 0 12px; color: var(--color-text-info);">Option A</p>
+    <p style="font-weight: 500; font-size: 15px; margin: 0 0 12px;">Option A</p>
   </div>
   <div style="...same...">
-    <p style="...color: var(--color-text-warning);">Option B</p>
+    <p style="font-weight: 500; font-size: 15px; margin: 0 0 12px;">Option B</p>
   </div>
 </div>
 ```
 
-Recommended option: accent with `border: 2px solid var(--color-border-info)` (only exception to 0.5px rule). Add badge: `background: var(--color-background-info); color: var(--color-text-info); font-size: 12px; padding: 4px 12px;`
+Recommended option: a heavier `border: 2px solid var(--foreground)` (the only exception to the 0.5px rule) and a text badge that says "Recommended": `background: var(--color-background-secondary); color: var(--color-text-primary); font-size: 12px; padding: 4px 12px;`. There is no accent colour; the stroke weight and the label carry the emphasis.
 
 ## Data record / card
 
@@ -70,7 +70,7 @@ Wrap in a single raised card:
 ```html
 <div style="background: var(--color-background-primary); border-radius: var(--border-radius-lg); border: 0.5px solid var(--color-border-tertiary); padding: 1rem 1.25rem;">
   <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
-    <div style="width: 44px; height: 44px; border-radius: 50%; background: var(--color-background-info); display: flex; align-items: center; justify-content: center; font-weight: 500; font-size: 14px; color: var(--color-text-info);">MR</div>
+    <div style="width: 44px; height: 44px; border-radius: 50%; background: var(--color-background-secondary); display: flex; align-items: center; justify-content: center; font-weight: 500; font-size: 14px; color: var(--color-text-primary);">MR</div>
     <div>
       <p style="font-weight: 500; font-size: 15px; margin: 0;">Name</p>
       <p style="font-size: 13px; color: var(--color-text-secondary); margin: 0;">Role</p>
@@ -98,7 +98,7 @@ function render() {
     `<h3 style="font-size:16px;font-weight:500;margin:0 0 8px">${steps[current].title}</h3>
      <p style="font-size:14px;color:var(--color-text-secondary);margin:0">${steps[current].content}</p>`;
   document.getElementById('dots').innerHTML = steps.map((_, i) =>
-    `<div style="width:8px;height:8px;border-radius:50%;background:${i===current?'var(--color-text-info)':'var(--color-border-tertiary)'}"></div>`
+    `<div style="width:8px;height:8px;border-radius:50%;background:${i===current?'var(--foreground)':'var(--border)'}"></div>`
   ).join('');
 }
 function next() { current = (current + 1) % steps.length; render(); }
@@ -116,9 +116,9 @@ Contained mockups (mobile, chat threads, modals) → wrap in background surface:
 </div>
 ```
 
-For modals, use faux viewport (NOT position: fixed):
+For modals, use faux viewport (NOT position: fixed). The scrim mixes the foreground into transparent, so it darkens in light mode and lightens in dark mode:
 ```html
-<div style="min-height: 400px; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; border-radius: var(--border-radius-lg);">
+<div style="min-height: 400px; background: color-mix(in srgb, var(--foreground) 45%, transparent); display: flex; align-items: center; justify-content: center; border-radius: var(--border-radius-lg);">
   <div style="background: var(--color-background-primary); border-radius: var(--border-radius-lg); padding: 2rem; max-width: 400px; width: 100%;">
     <!-- content -->
   </div>

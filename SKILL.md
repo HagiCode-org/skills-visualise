@@ -5,7 +5,7 @@ description: "Render inline interactive visuals — SVG diagrams, HTML widgets, 
 
 # Inline Visualizer
 
-Render rich visual content — SVG diagrams, HTML interactive widgets, charts — directly inline in a chat conversation. Output streams token-by-token into a sandboxed iframe. The result feels like a natural extension of the conversation, not an attachment.
+Render rich visual content — SVG diagrams, HTML interactive widgets, charts — directly inline in a chat conversation. The client renders each visual in a sandboxed iframe once its closing fence has arrived. The result feels like a natural extension of the conversation, not an attachment.
 
 ## How it works
 
@@ -22,28 +22,22 @@ The client detects which mode based on whether the output starts with `<svg`.
 
 Read the design system reference before your first visual in a conversation:
 
-1. **Always read first**: `references/design-system.md` — CSS variables, color ramps, typography, core rules
+1. **Always read first**: `references/design-system.md` — injected CSS variables, derived tones, typography, core rules
 2. **Then read the relevant module**:
-   - Diagrams (flowcharts, structural, illustrative): `references/diagrams.md`
+   - Diagrams (structural, illustrative, and Mermaid routing): `references/diagrams.md`
    - Interactive explainers, comparisons, data records: `references/components.md`
    - Charts (Chart.js, data viz): `references/charts.md`
 
 Read the design system file once per conversation. Read module files as needed for each visual type.
 
-## Streaming constraints
+## Rendering constraints
 
-Output streams token-by-token into the DOM. This dictates structure:
+The client renders a `visualizer` fence only after its closing fence has arrived, so the visual appears whole. Within a visual:
 
-1. `<style>` first (keep under 15 lines — inline styles preferred)
-2. Visible HTML/SVG content next (the user sees it building up)
-3. `<script>` last (executes only after streaming completes)
-
-**Because of streaming:**
-- No gradients, drop shadows, blur, or glow — they flash during DOM diffs. Use flat fills.
-- No `display:none` or hidden content — it streams invisibly.
-- No `<!-- comments -->` or `/* comments */` — waste tokens, break streaming.
-- Inline `style="..."` preferred over `<style>` blocks so elements look correct mid-stream.
-- No tabs or carousels that start hidden — show everything stacked vertically during stream. Post-streaming JS can add interactivity.
+- Flat fills only: no gradients, drop shadows, blur, or glow.
+- Prefer inline `style="..."` attributes; keep any `<style>` block under 15 lines.
+- Put `<script>` last, so the elements it reads exist when it runs.
+- No `<!-- comments -->` or `/* comments */`: they waste tokens.
 
 ## Iframe sandbox rules
 
@@ -55,6 +49,7 @@ The visual renders in a sandboxed iframe. These are hard constraints:
 - **CDN allowlist only**: `cdnjs.cloudflare.com`, `esm.sh`, `cdn.jsdelivr.net`, `unpkg.com`
 - **No DOCTYPE, `<html>`, `<head>`, `<body>`** — just content fragments
 - Background is transparent — the host provides the container/card styling
+- Colour comes only from the injected variables and tones. The host switches the theme, so the markup never changes between light and dark
 - Load libraries via `<script src="https://cdnjs.cloudflare.com/ajax/libs/...">` (UMD globals)
 
 ## The sendPrompt bridge
@@ -67,14 +62,20 @@ Use `sendPrompt` when the user's next step benefits from the model thinking. Han
 
 Route on the verb, not the noun. The same subject gets different treatment depending on what was asked:
 
-| User says | Type | What to build |
-|-----------|------|---------------|
-| "how does X work" | Illustrative diagram | Spatial metaphor showing the mechanism |
-| "what are the components of X" | Structural diagram | Labelled boxes showing containment |
-| "walk me through the steps" | Flowchart | Sequential boxes and arrows |
-| "compare X vs Y" | Comparison layout | Side-by-side cards with metrics |
-| "show me the data" | Chart | Chart.js or inline data viz |
-| "explain X" (spatial concept) | Interactive explainer | Sliders, controls, live state |
+| User says | Type | Fence | What to build |
+|-----------|------|-------|---------------|
+| "how does X work" | Illustrative diagram | `visualizer` | Spatial metaphor showing the mechanism |
+| "what are the components of X" | Structural diagram | `visualizer` | Labelled boxes showing containment |
+| "walk me through the steps" | Flowchart | `mermaid` | Mermaid flowchart |
+| "how do X and Y talk to each other" | Sequence diagram | `mermaid` | Mermaid sequence diagram |
+| "what does the data model look like" | Entity relationship | `mermaid` | Mermaid `erDiagram` |
+| "what states can X be in" | State diagram | `mermaid` | Mermaid `stateDiagram-v2` |
+| "how are these classes related" | Class diagram | `mermaid` | Mermaid `classDiagram` |
+| "compare X vs Y" | Comparison layout | `visualizer` | Side-by-side cards with metrics |
+| "show me the data" | Chart | `visualizer` | Chart.js or inline data viz |
+| "explain X" (spatial concept) | Interactive explainer | `visualizer` | Sliders, controls, live state |
+
+**Mermaid types use `mermaid` fences, never `visualizer`.** Flowchart, sequence, entity relationship, state and class diagrams are written in a ```` ```mermaid ```` fence using Mermaid syntax. Do not load Mermaid from a CDN, and do not draw these types inside a `visualizer` fence.
 
 Default to illustrative for "how does X work" — it's the more ambitious choice. Don't retreat to a flowchart because it feels safer.
 
@@ -91,7 +92,7 @@ Never stack visuals back-to-back without text between them.
 
 ## Output wrapper
 
-Wrap visual output in a code fence with the language tag `visualizer` so the client detects and routes it to the iframe renderer:
+Wrap visual output in a code fence with the language tag `visualizer` so the client detects and routes it to the iframe renderer. Use one `visualizer` fence per visual:
 
 ````
 ```visualizer
@@ -101,7 +102,16 @@ Wrap visual output in a code fence with the language tag `visualizer` so the cli
 ```
 ````
 
-The client strips the fence and injects the content into the iframe with theme variables prepended.
+The client renders the fence only after the closing fence arrives. It removes the fence and builds the frame with the theme variables and helper classes added. Write only the fragment inside the fence: no `<html>`, `<head>` or `<body>`.
+
+Mermaid types use a `mermaid` fence with Mermaid syntax instead, not HTML:
+
+````
+```mermaid
+flowchart LR
+  Request --> Cache --> Database
+```
+````
 
 ## Quick reference
 
@@ -110,7 +120,7 @@ The client strips the fence and injects the content into the iframe with theme v
 | SVG viewBox width | Always 680px |
 | Font sizes | 14px labels, 12px subtitles only |
 | Stroke width | 0.5px for borders and edges |
-| Max colors per diagram | 2-3 ramps |
+| Meaning | Shape, label and line style carry meaning; never colour alone |
 | Box subtitle length | ≤5 words |
 | Corner radius (SVG) | rx="4" default, rx="8" for emphasis |
 | Corner radius (HTML) | `var(--border-radius-md)` or `-lg` |

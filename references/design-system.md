@@ -9,76 +9,59 @@ The core design tokens and rules that every visual must follow. Read this once p
 - **Compact**: Show the essential inline. Explain the rest in prose outside the visual.
 - **Text goes in your response, visuals go in the output** — all explanatory text, descriptions, and summaries belong in your normal response text. The visual output should contain only the visual element itself.
 
-## CSS Variables
+## Injected variables
 
-The client injects these into the iframe. Always use them — never hardcode colors.
+The client injects these into the frame as concrete values. Always use them; never write a colour value yourself. The host sets the theme, so the same markup renders correctly in light and dark mode.
 
-**Backgrounds:**
-- `--color-background-primary` — white / main content
+**Colours (injected):**
+- `--background` — page and card surface (alias `--color-background-primary`)
+- `--foreground` — primary text (alias `--color-text-primary`)
+- `--muted-foreground` — secondary text, labels (alias `--color-text-secondary`)
+- `--border` — default border (alias `--color-border-tertiary`)
+
+**Derived tones (computed in the frame with `color-mix()`):**
 - `--color-background-secondary` — surfaces, cards, metric boxes
-- `--color-background-tertiary` — page background
-- `--color-background-info` / `-danger` / `-success` / `-warning` — semantic
-
-**Text:**
-- `--color-text-primary` — near-black, main text
-- `--color-text-secondary` — muted, labels
 - `--color-text-tertiary` — hints, placeholders
-- `--color-text-info` / `-danger` / `-success` / `-warning` — semantic
+- `--color-border-secondary` — emphasis borders, arrows, hover states
 
-**Borders:**
-- `--color-border-tertiary` — default (0.15 alpha), most borders
-- `--color-border-secondary` — hover state (0.3 alpha)
-- `--color-border-primary` — emphasis (0.4 alpha)
+**Radius (injected):**
+- `--radius` — the host's corner radius, a length
+- `--border-radius-md` — same as `--radius`, for most elements
+- `--border-radius-lg` — radius + 4px, for cards
+- `--border-radius-xl` — radius + 8px, for large containers
 
-**Typography:**
+**Typography (injected):**
 - `--font-sans` — default font
-- `--font-serif` — editorial/blockquote moments only
 - `--font-mono` — code
 
-**Layout:**
-- `--border-radius-md` — 8px, most elements
-- `--border-radius-lg` — 12px, cards
-- `--border-radius-xl` — 16px, large containers
+## Derived tones
 
-All variables auto-adapt to light/dark mode.
+To make a tone that is not in the list above, mix the injected values in `color-mix()`:
 
-## Color Ramps
+```css
+background: color-mix(in srgb, var(--foreground) 6%, var(--background));
+```
 
-9 named ramps, 7 stops each (50=lightest, 900=darkest). For categorical coloring in diagrams and UI.
+Keep the foreground share small (about 5 to 15 percent) so the tone stays neutral in both themes.
 
-| Name | 50 | 100 | 200 | 400 | 600 | 800 | 900 |
-|------|-----|-----|-----|-----|-----|-----|-----|
-| purple | #EEEDFE | #CECBF6 | #AFA9EC | #7F77DD | #534AB7 | #3C3489 | #26215C |
-| teal | #E1F5EE | #9FE1CB | #5DCAA5 | #1D9E75 | #0F6E56 | #085041 | #04342C |
-| coral | #FAECE7 | #F5C4B3 | #F0997B | #D85A30 | #993C1D | #712B13 | #4A1B0C |
-| pink | #FBEAF0 | #F4C0D1 | #ED93B1 | #D4537E | #993556 | #72243E | #4B1528 |
-| gray | #F1EFE8 | #D3D1C7 | #B4B2A9 | #888780 | #5F5E5A | #444441 | #2C2C2A |
-| blue | #E6F1FB | #B5D4F4 | #85B7EB | #378ADD | #185FA5 | #0C447C | #042C53 |
-| green | #EAF3DE | #C0DD97 | #97C459 | #639922 | #3B6D11 | #27500A | #173404 |
-| amber | #FAEEDA | #FAC775 | #EF9F27 | #BA7517 | #854F0B | #633806 | #412402 |
-| red | #FCEBEB | #F7C1C1 | #F09595 | #E24B4A | #A32D2D | #791F1F | #501313 |
+## Meaning without colour
 
-### How to assign colors
+Colour is not a signal. Express status, grouping and emphasis with shape, label and line style:
 
-Color encodes meaning, not sequence. Don't cycle through colors like a rainbow.
+- **Status:** a text label ("Failed", "Done") plus a shape drawn with SVG paths (a check, a cross, a triangle). No emoji.
+- **Optional or fallback path:** dashed line (`stroke-dasharray`).
+- **Emphasis or recommended option:** a heavier stroke (2px) in `var(--foreground)`, plus a label.
+- **Grouping:** `tone-surface` for the group container, `tone-outline` for members.
+- **Categories:** a different shape or label, never a different colour.
 
-- Group nodes by category — all nodes of the same type share one color
-- Use gray for neutral/structural nodes (start, end, generic steps)
-- Use 2-3 colors per diagram, not 6+
-- Prefer purple, teal, coral, pink for general categories
-- Reserve blue, green, amber, red for semantic meaning (info, success, warning, error)
-- For illustrative diagrams, map colors to physical properties — warm for heat/energy, cool for cold/calm
+There is no accent colour in this version. Do not invent one.
 
-### Text on colored backgrounds
+## Do not
 
-Always use the 800 or 900 stop from the same ramp. Never black or generic gray on colored fills. Title darker (800), subtitle lighter (600).
-
-### Light/dark mode color picks
-
-- Light mode: 50 fill + 600 stroke + 800 title / 600 subtitle
-- Dark mode: 800 fill + 200 stroke + 100 title / 200 subtitle
-
-In SVG, apply `c-{ramp}` classes which handle this automatically.
+- Do not write hex, `rgb()`, `hsl()` or named colours.
+- Do not use the colour ramps, colour classes, semantic colour variables, tertiary background or primary border variables, or the serif font variable from older versions of this skill. They are no longer injected.
+- Do not write dark-mode rules (`prefers-color-scheme` or similar). The host handles the theme.
+- Do not put `var()` in SVG presentation attributes such as `fill="var(--foreground)"`; it does not work there. Use `style="fill: var(--foreground)"` or a class.
 
 ## SVG Setup
 
@@ -102,11 +85,11 @@ In SVG, apply `c-{ramp}` classes which handle this automatically.
 
 ### Pre-built SVG classes
 
-**Text:** `t` (14px primary), `ts` (12px secondary), `th` (14px bold/500)
+**Text:** `t` (14px primary text), `ts` (12px secondary text), `th` (14px bold/500 heading)
 **Shapes:** `box` (neutral rect), `node` (clickable with hover), `arr` (arrow line), `leader` (dashed line)
-**Colors:** `c-purple`, `c-teal`, `c-coral`, `c-pink`, `c-gray`, `c-blue`, `c-green`, `c-amber`, `c-red`
+**Tones:** `tone-surface` (surface fill, secondary border, primary text), `tone-outline` (background fill, tertiary border, primary text)
 
-Apply color classes to `<g>` or shape elements (rect/circle/ellipse), NOT to `<path>`. They set fill+stroke and adjust child text automatically. Dark mode is automatic.
+Apply a tone class to the `<g>` that wraps a shape and its text, not to a `<path>`. Tones set fill, stroke and text colour from the injected variables, and dark mode is automatic.
 
 ### Font width calibration
 
@@ -135,5 +118,5 @@ Every text inside a box needs `dominant-baseline="central"` with y at the center
 - Sentence case always
 - No mid-sentence bolding — use `code style` for entity names
 - Round every displayed number (Math.round, toFixed, Intl.NumberFormat)
-- When placing text on colored backgrounds, use darkest shade from same color family
+- Text on a tone uses `--foreground` or `--muted-foreground`
 - No rounded corners on single-sided borders
