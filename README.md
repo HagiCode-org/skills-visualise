@@ -44,7 +44,7 @@ Output is raw HTML/SVG fragments rendered in a sandboxed iframe. No build step, 
 
 ## Client support
 
-This skill teaches agents *what to generate* — it doesn't include a renderer. The output is HTML/SVG wrapped in a `visualizer` code fence.
+This skill teaches agents *what to generate* — it doesn't include a renderer. The output is HTML/SVG wrapped in a `visualizer` code fence. Flowchart, sequence, entity-relationship, state and class diagrams are written in a `mermaid` fence instead (see `references/diagrams.md`).
 
 If your agent client supports rendering that fence in a sandboxed iframe, visuals appear inline. If not, the output is still valid HTML you can open in a browser.
 
