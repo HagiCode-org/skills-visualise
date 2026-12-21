@@ -16,6 +16,7 @@ This repository is one Agent Skill, `visualise`. It teaches a coding agent to pr
 - `references/components.md`: interactive explainers, comparisons, cards and steppers.
 - `references/charts.md`: Chart.js and data visualisation patterns.
 - `references/client-implementation.md`: how a client renders the `visualizer` fence; the README points to it.
+- `.gitea/workflows/sync-main.yml`: NAS job that keeps GitHub's `main` following the NAS `main` (fast-forward only).
 - `README.md`: install and usage for people.
 
 ## Editing Rules
@@ -26,10 +27,11 @@ This repository is one Agent Skill, `visualise`. It teaches a coding agent to pr
 - Colour comes only from the injected CSS variables and tones, so the markup stays the same in light and dark themes. Do not hard-code colours in examples.
 - Mermaid diagram types use a `mermaid` fence, never a `visualizer` fence. This routing is in `SKILL.md`; keep the reference files consistent with it.
 - Commit subjects in the recent history use the `docs:` and `visualise:` prefixes.
+- Workflow form `local-hub-source`: commit on `main` and `git push origin main` to the NAS, which relays to GitHub. Never push to the GitHub remote directly, and never force-push.
 
 ## Verification
 
-No build, test or CI configuration is tracked. Check changes by reading:
+No build or test configuration is tracked, and no CI check runs; the only workflow, `.gitea/workflows/sync-main.yml`, relays `main` to GitHub. Check changes by reading:
 
 - the frontmatter parses, and the `description` still names the trigger phrases;
 - every `references/*.md` file that `SKILL.md` links to exists;
